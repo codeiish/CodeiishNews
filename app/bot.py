@@ -23,7 +23,7 @@ from .store import SentStore
 from .webhook import serve
 
 log = logging.getLogger(__name__)
-COOLDOWN_SECONDS = 15
+COOLDOWN_SECONDS = 5
 RETRY_SECONDS = 20
 MAX_WAIT_SECONDS = 60
 # aiogram does not wrap the errors of a proxy that is switched off.
@@ -68,29 +68,33 @@ class NewsDesk:
             return
         self._busy.add(chat_id)
         try:
-            await self._send_news(message)
+            remaining = await self._send_news(message)
+            # Whoever was just told "call me again for the rest" must not be ignored.
+            if not remaining:
+                self._answered_at[chat_id] = self._clock()
         finally:
             self._busy.discard(chat_id)
-            self._answered_at[chat_id] = self._clock()
 
-    async def _send_news(self, message: Message) -> None:
+    async def _send_news(self, message: Message) -> int:
+        """Returns how many items are still waiting."""
         await show_typing(message)
         result = await self._cache.get()
         if not result.items:
             await message.reply(ALL_FAILED)
-            return
+            return 0
         chat_id = message.chat.id
         already_sent = await asyncio.to_thread(self._store.sent_keys, chat_id, self._now())
         selection = select(result.items, already_sent, self._now())
         if not selection.items:
             await message.reply(NOTHING_NEW)
-            return
+            return 0
         for page in render(selection.items):
             await send_page(message, page)
             await asyncio.to_thread(self._store.mark_sent, chat_id, page.items, self._now())
         footer = make_footer(selection.remaining, len(result.failed))
         if footer:
             await message.answer(footer)
+        return selection.remaining
 
 
 def make_footer(remaining: int, failed: int) -> str:

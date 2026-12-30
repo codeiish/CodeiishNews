@@ -134,6 +134,23 @@ async def test_calls_at_the_same_moment_get_one_answer(world):
     assert len(world.texts) == 1
 
 
+async def test_the_rest_comes_at_once_when_the_bot_offered_it(world):
+    world.cache.result = FetchResult(tuple(item(n) for n in range(45)), ())
+    await world.say("/news")
+    assert "5 خبر" in world.texts[-1]
+    sent = len(world.texts)
+    await world.say("/news")
+    assert sum(text.count("•") for text in world.texts[sent:]) == 5
+
+
+async def test_a_failed_answer_does_not_silence_the_next_call(world):
+    world.session.errors = [TelegramNetworkError(method=None, message="down")]
+    with pytest.raises(TelegramNetworkError):
+        await world.say("/news")
+    await world.say("/news")
+    assert "Title 1" in world.texts[0]
+
+
 async def test_failures_are_told(world):
     world.cache.result = FetchResult((), ("a", "b"))
     await world.say("@codeiishnews")
