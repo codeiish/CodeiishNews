@@ -1,0 +1,13 @@
+# Render reads this file: https://dashboard.render.com -> New -> Blueprint
+services:
+  - type: web
+    name: codeiish-news-bot
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: EXTRA_NAMES
+        value: codeiishnews

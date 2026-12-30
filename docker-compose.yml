@@ -1,0 +1,16 @@
+# Opens no port: the bot only calls out to Telegram and the news sites.
+name: codeiish-news-bot
+services:
+  bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - news-data:/srv/data
+    mem_limit: 256m
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  news-data:
