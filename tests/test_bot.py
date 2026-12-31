@@ -9,7 +9,13 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
     TelegramUnauthorizedError,
 )
-from aiogram.methods import GetMe, SendChatAction, SendMessage, SetWebhook
+from aiogram.methods import (
+    EditMessageText,
+    GetMe,
+    SendChatAction,
+    SendMessage,
+    SetWebhook,
+)
 from aiogram.types import BotFullInfo, Chat, Message, MessageEntity, Update, User
 from aiohttp_socks import ProxyConnectionError
 
@@ -23,6 +29,7 @@ from app.bot import (
     make_router,
     run_bot,
 )
+from app.checkdesk import CheckDesk
 from app.config import Settings
 from app.fetcher import FetchResult
 from app.store import SentStore
@@ -34,7 +41,7 @@ NAMES = frozenset({"codeiishnewsbot", "codeiishnews"})
 class FakeSession(BaseSession):
     def __init__(self):
         super().__init__()
-        self.sent, self.errors = [], []
+        self.sent, self.errors, self.edited, self.edit_errors = [], [], [], []
 
     async def make_request(self, bot, method, timeout=None):
         if isinstance(method, GetMe):
@@ -45,6 +52,11 @@ class FakeSession(BaseSession):
         if isinstance(method, SetWebhook):
             self.webhook = method
         if isinstance(method, (SendChatAction, SetWebhook)):
+            return True
+        if isinstance(method, EditMessageText):
+            if self.edit_errors:
+                raise self.edit_errors.pop(0)
+            self.edited.append(method)
             return True
         assert isinstance(method, SendMessage)
         if self.errors:
@@ -69,15 +81,15 @@ class FakeCache:
 
 
 class World:
-    def __init__(self, tmp_path, result):
+    def __init__(self, tmp_path, result, checks=None):
         self.session, self.cache, self.time = FakeSession(), FakeCache(result), 1000.0
         self.bot = Bot("1:a", session=self.session)
         self.store = SentStore(tmp_path / "n.db")
         self.dispatcher = Dispatcher()
         desk = NewsDesk(self.store, self.cache, lambda: self.time, lambda: NOW)
-        self.dispatcher.include_router(make_router(desk, NAMES))
+        self.dispatcher.include_router(make_router(desk, checks or CheckDesk(None, frozenset(), 0), NAMES))
 
-    async def say(self, text, chat_id=-5, kind="supergroup"):
+    async def say(self, text, chat_id=-5, kind="supergroup", **extra):
         entities = []
         for word in text.split():
             offset = len(text[:text.index(word)].encode("utf-16-le")) // 2
@@ -85,7 +97,7 @@ class World:
                 kind_of = "mention" if word[0] == "@" else "bot_command"
                 entities.append(MessageEntity(type=kind_of, offset=offset, length=len(word)))
         message = Message(message_id=3, date=NOW, chat=Chat(id=chat_id, type=kind), text=text, entities=entities,
-                          from_user=User(id=2, is_bot=False, first_name="u"))
+                          from_user=User(id=2, is_bot=False, first_name="u"), **extra)
         await self.dispatcher.feed_update(self.bot, Update(update_id=1, message=message))
 
     @property

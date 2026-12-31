@@ -11,3 +11,8 @@ services:
         sync: false
       - key: EXTRA_NAMES
         value: codeiishnews
+      # Render asks for these only when the service is created; later, add them under Environment.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: FACTCHECK_CHATS
+        sync: false

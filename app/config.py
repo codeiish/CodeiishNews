@@ -22,6 +22,10 @@ class Settings:
     proxy: str = ""
     webhook_url: str = ""
     port: int = 10000
+    anthropic_api_key: str = ""
+    factcheck_model: str = "claude-sonnet-5-6"
+    factcheck_chats: frozenset[int] = frozenset()
+    factcheck_daily_limit: int = 20
 
     def __post_init__(self) -> None:
         if not self.bot_token:
@@ -38,11 +42,22 @@ def parse_names(raw: str) -> frozenset[str]:
     return frozenset(name for name in names if name)
 
 
+def parse_number(name: str, default: str) -> int:
+    raw = os.getenv(name, "").strip() or default
+    if not raw.isdigit():
+        raise ConfigError(f"{name} must be a number: {raw}")
+    return int(raw)
+
+
+def parse_chats(raw: str) -> frozenset[int]:
+    try:
+        return frozenset(int(part) for part in raw.split(",") if part.strip())
+    except ValueError as exc:
+        raise ConfigError("FACTCHECK_CHATS must be chat ids separated by commas, for example -1001234567890") from exc
+
+
 def load_settings() -> Settings:
     load_dotenv(ROOT / ".env")
-    port = os.getenv("PORT", "10000")
-    if not port.isdigit():
-        raise ConfigError(f"PORT must be a number: {port}")
     return Settings(
         bot_token=os.getenv("BOT_TOKEN", "").strip(),
         db_path=Path(os.getenv("DB_PATH") or ROOT / "data" / "news.db"),
@@ -50,5 +65,9 @@ def load_settings() -> Settings:
         proxy=os.getenv("TELEGRAM_PROXY", "").strip(),
         # Render tells every web service its own address.
         webhook_url=(os.getenv("WEBHOOK_URL") or os.getenv("RENDER_EXTERNAL_URL", "")).strip().rstrip("/"),
-        port=int(port),
+        port=parse_number("PORT", "10000"),
+        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", "").strip(),
+        factcheck_model=os.getenv("FACTCHECK_MODEL", "").strip() or "claude-sonnet-5-6",
+        factcheck_chats=parse_chats(os.getenv("FACTCHECK_CHATS", "")),
+        factcheck_daily_limit=parse_number("FACTCHECK_DAILY_LIMIT", "20"),
     )

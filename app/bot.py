@@ -8,30 +8,29 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatAction, ChatType, MessageEntityType, ParseMode
 from aiogram.exceptions import (
-    TelegramAPIError,
     TelegramRetryAfter,
     TelegramUnauthorizedError,
 )
-from aiogram.filters import Command, CommandStart
-from aiogram.types import LinkPreviewOptions, Message
-from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
+from aiogram.filters import Command, CommandObject, CommandStart
+from aiogram.types import Message
 
+from .checkdesk import CheckDesk
+from .claims import find_claim, implied_claim
 from .config import Settings
 from .digest import Page, render, select
+from .factcheck import FactChecker
 from .fetcher import NewsCache
 from .store import SentStore
+from .telegram import MAX_WAIT_SECONDS, NO_PREVIEW, TELEGRAM_ERRORS
 from .webhook import serve
 
 log = logging.getLogger(__name__)
 COOLDOWN_SECONDS = 5
 RETRY_SECONDS = 20
-MAX_WAIT_SECONDS = 60
-# aiogram does not wrap the errors of a proxy that is switched off.
-TELEGRAM_ERRORS = (TelegramAPIError, ProxyConnectionError, ProxyError, ProxyTimeoutError, OSError)
-NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
 
 HELP = ("سلام! من خبرهای جدید برنامه‌نویسی و تکنولوژی رو جمع می‌کنم.\n"
-        "توی گروه من رو منشن کنید یا /news بزنید. اینجا هم هر پیامی بفرستید، خبرها رو می‌فرستم.")
+        "توی گروه من رو منشن کنید یا /news بزنید.\n\n"
+        "برای صحت‌سنجی یه خبر، روی پیامش ریپلای کنید و من رو منشن کنید، یا بنویسید: /check متن خبر")
 NOTHING_NEW = "از دفعه قبل خبر جدیدی نیومده. کمی بعد دوباره صدام کنید."
 ALL_FAILED = "الان به هیچ‌کدوم از سایت‌های خبری نرسیدم. چند دقیقه دیگه دوباره امتحان کنید."
 
@@ -130,8 +129,15 @@ async def send_page(message: Message, page: Page) -> None:
         await send()
 
 
-def make_router(desk: NewsDesk, names: frozenset[str]) -> Router:
+def make_router(desk: NewsDesk, checks: CheckDesk, names: frozenset[str]) -> Router:
     router = Router()
+
+    async def news_or_check(message: Message) -> None:
+        claim = implied_claim(message, names) if checks.serves(message.chat.id) else None
+        if claim:
+            await checks.answer(message, claim)
+        else:
+            await desk.answer(message)
 
     @router.message(CommandStart())
     async def start(message: Message) -> None:
@@ -141,15 +147,26 @@ def make_router(desk: NewsDesk, names: frozenset[str]) -> Router:
     async def news(message: Message) -> None:
         await desk.answer(message)
 
+    @router.message(Command("check"))
+    async def check(message: Message, command: CommandObject) -> None:
+        await checks.answer(message, find_claim(message, command.args or "", names))
+
     @router.message(F.chat.type == ChatType.PRIVATE)
     async def private(message: Message) -> None:
-        await desk.answer(message)
+        await news_or_check(message)
 
     @router.message(lambda message: is_called(message, names))
     async def called(message: Message) -> None:
-        await desk.answer(message)
+        await news_or_check(message)
 
     return router
+
+
+def make_check_desk(settings: Settings) -> CheckDesk:
+    checker = None
+    if settings.anthropic_api_key:
+        checker = FactChecker(settings.anthropic_api_key, settings.factcheck_model)
+    return CheckDesk(checker, settings.factcheck_chats, settings.factcheck_daily_limit)
 
 
 async def run_bot(bot: Bot, settings: Settings) -> None:
@@ -167,7 +184,7 @@ async def run_bot(bot: Bot, settings: Settings) -> None:
     names = settings.extra_names | {name.lower() for name in await bot.usernames()}
     log.info("running as @%s, sees all group messages: %s", me.username, me.can_read_all_group_messages)
     dispatcher = Dispatcher()
-    dispatcher.include_router(make_router(desk, names))
+    dispatcher.include_router(make_router(desk, make_check_desk(settings), names))
     if settings.webhook_url:
         await serve(bot, dispatcher, settings.webhook_url, settings.port)
     else:

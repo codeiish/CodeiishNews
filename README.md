@@ -7,6 +7,17 @@ Robot-e Telegram ke too group ba mention, khabar-haye jadid-e barname-nevisi va 
 - Har bar ta 40 khabar; age bishtar bood, mige chand ta moonde va ba mention-e ba'di mifreste.
 - Too group: mention ya `/news`. Too chat-e khosoosi: har payami.
 
+## Sehat-sanji-ye khabar
+
+Rooye payam-e khabar reply kon va robot ro mention kon, ya benevis `/check matn-e khabar`. Mitooni ye titr az khabar-haye khode robot ro ham quote koni. Robot too web migarde va mige dorost, bakhshi dorost, nadorost ya ta'eed-nashode ast, ba kholase-ye farsi va link-e manabe.
+
+- `ANTHROPIC_API_KEY`: az https://platform.claude.com . Bedoon-e in, sehat-sanji khamoosh ast.
+- `FACTCHECK_CHATS`: id-ye group-haye mojaz. `/check` too group-e gheyr-e mojaz, id ro neshoon mide.
+- `FACTCHECK_DAILY_LIMIT` (20): saghf-e rooz, baraye hame-ye group-ha ba ham. Ba har restart ya khab-e Render az sefr shoroo mishe, pas **hatman** too Claude Console (Limits) saghf-e kharj-e mahane bezar; saghf-e vaghei oon ast.
+- `FACTCHECK_MODEL`: pishfarz `claude-sonnet-5-6`.
+
+Matn-e khabar baraye barresi be Anthropic ferestade mishe.
+
 ## Sakht-e robot too Telegram
 
 1. Be `@BotFather` dastoor-e `/newbot` bede. Esm: `Codeiish News`. Username bayad be `bot` khatm beshe, masalan `codeiishnewsbot`.
