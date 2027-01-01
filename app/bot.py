@@ -9,7 +9,6 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatAction, ChatType, MessageEntityType, ParseMode
 from aiogram.exceptions import (
     TelegramRetryAfter,
-    TelegramUnauthorizedError,
 )
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import Message
@@ -21,12 +20,11 @@ from .digest import Page, render, select
 from .factcheck import FactChecker
 from .fetcher import NewsCache
 from .store import SentStore
-from .telegram import MAX_WAIT_SECONDS, NO_PREVIEW, TELEGRAM_ERRORS
+from .telegram import MAX_WAIT_SECONDS, NO_PREVIEW, TELEGRAM_ERRORS, keep_trying
 from .webhook import serve
 
 log = logging.getLogger(__name__)
 COOLDOWN_SECONDS = 5
-RETRY_SECONDS = 20
 
 HELP = ("سلام! من خبرهای جدید برنامه‌نویسی و تکنولوژی رو جمع می‌کنم.\n"
         "توی گروه من رو منشن کنید یا /news بزنید.\n\n"
@@ -170,22 +168,17 @@ def make_check_desk(settings: Settings) -> CheckDesk:
 
 
 async def run_bot(bot: Bot, settings: Settings) -> None:
-    """Keeps trying to connect: the network to Telegram may only come up later."""
     desk = NewsDesk(SentStore(settings.db_path), NewsCache())
-    while True:
-        try:
-            me = await bot.me()
-            break
-        except TelegramUnauthorizedError:
-            raise
-        except TELEGRAM_ERRORS as exc:
-            log.warning("cannot reach Telegram, retrying in %s seconds: %s", RETRY_SECONDS, exc)
-            await asyncio.sleep(RETRY_SECONDS)
-    names = settings.extra_names | {name.lower() for name in await bot.usernames()}
-    log.info("running as @%s, sees all group messages: %s", me.username, me.can_read_all_group_messages)
     dispatcher = Dispatcher()
-    dispatcher.include_router(make_router(desk, make_check_desk(settings), names))
+
+    async def prepare() -> None:
+        me = await keep_trying(bot.me, "reach Telegram")
+        names = settings.extra_names | {name.lower() for name in await bot.usernames()}
+        dispatcher.include_router(make_router(desk, make_check_desk(settings), names))
+        log.info("running as @%s, sees all group messages: %s", me.username, me.can_read_all_group_messages)
+
     if settings.webhook_url:
-        await serve(bot, dispatcher, settings.webhook_url, settings.port)
+        await serve(bot, dispatcher, settings.webhook_url, settings.port, prepare)
     else:
+        await prepare()
         await dispatcher.start_polling(bot, allowed_updates=["message"])

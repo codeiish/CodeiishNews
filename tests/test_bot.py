@@ -20,6 +20,7 @@ from aiogram.types import BotFullInfo, Chat, Message, MessageEntity, Update, Use
 from aiohttp_socks import ProxyConnectionError
 
 from app import bot as bot_module
+from app import telegram
 from app.bot import (
     ALL_FAILED,
     HELP,
@@ -42,6 +43,7 @@ class FakeSession(BaseSession):
     def __init__(self):
         super().__init__()
         self.sent, self.errors, self.edited, self.edit_errors = [], [], [], []
+        self.webhooks, self.webhook_errors = [], []
 
     async def make_request(self, bot, method, timeout=None):
         if isinstance(method, GetMe):
@@ -50,7 +52,9 @@ class FakeSession(BaseSession):
             return BotFullInfo.model_construct(id=1, is_bot=True, first_name="n", username="CodeiishNewsBot",
                                                can_read_all_group_messages=False)
         if isinstance(method, SetWebhook):
-            self.webhook = method
+            if self.webhook_errors:
+                raise self.webhook_errors.pop(0)
+            self.webhooks.append(method)
         if isinstance(method, (SendChatAction, SetWebhook)):
             return True
         if isinstance(method, EditMessageText):
@@ -211,7 +215,7 @@ async def test_startup_retries_the_network_but_not_a_wrong_token(tmp_path, monke
     session = FakeSession()
     session.errors = [TelegramNetworkError(method=None, message="down"), ProxyConnectionError(1, "proxy is off")]
     await run_bot(Bot("1:a", session=session), settings)
-    assert waits == [bot_module.RETRY_SECONDS] * 2 and started
+    assert waits == [telegram.RETRY_SECONDS, telegram.RETRY_SECONDS * 2] and started
     session.errors = [TelegramUnauthorizedError(method=None, message="Unauthorized")]
     with pytest.raises(TelegramUnauthorizedError):
         await run_bot(Bot("1:a", session=session), settings)
